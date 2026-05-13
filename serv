@@ -1,0 +1,119 @@
+using System;
+using System.Collections.Generic;
+using System.Net;
+using System.Net.Sockets;
+using System.Text;
+using System.Threading.Tasks;
+
+namespace GuessServer
+{
+    class Program
+    {
+        static TcpListener server;
+
+        static List<TcpClient> clients = new List<TcpClient>();
+
+        static int number;
+
+        static bool game = true;
+
+        static async Task Main(string[] args)
+        {
+            Random rnd = new Random();
+
+            number = rnd.Next(1, 101);
+
+            Console.WriteLine("Number = " + number);
+
+            server = new TcpListener(IPAddress.Any, 5000);
+
+            server.Start();
+
+            Console.WriteLine("Server started");
+
+            while (game)
+            {
+                TcpClient client = await server.AcceptTcpClientAsync();
+
+                clients.Add(client);
+
+                Console.WriteLine("Player connected");
+
+                _ = HandleClient(client);
+            }
+        }
+
+        static async Task HandleClient(TcpClient client)
+        {
+            NetworkStream stream = client.GetStream();
+
+            byte[] buffer = new byte[1024];
+
+            while (game)
+            {
+                try
+                {
+                    int bytes = await stream.ReadAsync(buffer, 0, buffer.Length);
+
+                    if (bytes == 0)
+                        break;
+
+                    string text = Encoding.UTF8.GetString(buffer, 0, bytes);
+
+                    int guess = Convert.ToInt32(text);
+
+                    Console.WriteLine("Guess: " + guess);
+
+                    string answer = "";
+
+                    if (guess < number)
+                    {
+                        answer = "too small";
+                    }
+                    else if (guess > number)
+                    {
+                        answer = "too big";
+                    }
+                    else
+                    {
+                        answer = "you win";
+
+                        game = false;
+
+                        IPEndPoint ep = (IPEndPoint)client.Client.RemoteEndPoint;
+
+                        string winText = "Player " + ep.Address + ":" + ep.Port + " win!";
+
+                        Console.WriteLine(winText);
+
+                        foreach (TcpClient c in clients)
+                        {
+                            try
+                            {
+                                byte[] winData = Encoding.UTF8.GetBytes(winText);
+
+                                await c.GetStream().WriteAsync(winData, 0, winData.Length);
+                            }
+                            catch
+                            {
+
+                            }
+                        }
+
+                        server.Stop();
+                    }
+
+                    byte[] data = Encoding.UTF8.GetBytes(answer);
+
+                    await stream.WriteAsync(data, 0, data.Length);
+                }
+                catch
+                {
+                    break;
+                }
+            }
+
+            client.Close();
+        }
+    }
+}
